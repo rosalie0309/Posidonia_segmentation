@@ -22,7 +22,7 @@
   "training_mode": "iterations",
   "training_budget_iterations": 16000,
   "checkpoint_selection": {
-    "checkpoint_used": "best_validation",
+    "checkpoint_used": "final",
     "final_checkpoint": "fcn8_1_1_16_run00_fold3.pth",
     "best_validation_checkpoint": "fcn8_1_1_16_run00_fold3_bestval.pth",
     "best_validation_iteration": null,
@@ -72,7 +72,7 @@
     "fp": 336416,
     "fn": 210364
   },
-  "val_threshold": 0.5,
+  "val_threshold": 0.2,
   "test_threshold": 0.30000000000000004,
   "val_auc_roc": 0.995571151520863,
   "val_auc_pr": null,
@@ -90,8 +90,8 @@
       "checkpoint": null
     }
   ],
-  "val_threshold_source": "recomputed_on_fold_validation_with_bestval_checkpoint",
-  "val_threshold_checkpoint": "fcn8_1_1_16_run00_fold3_bestval.pth",
+  "val_threshold_source": "notebook_evaluate_full_on_fold_validation_with_final_checkpoint",
+  "val_threshold_checkpoint": "fcn8_1_1_16_run00_fold3.pth",
   "val_threshold_validation_csv": "fold2_val.csv",
   "val_threshold_criterion": "mean_recall_specificity",
   "val_threshold_candidate_values": [
@@ -299,5 +299,7 @@
   ],
   "val_threshold_n_images": 75,
   "val_threshold_n_skipped": 0,
-  "val_threshold_skipped_images": []
+  "val_threshold_skipped_images": [],
+  "bestval_val_threshold": 0.5,
+  "bestval_val_threshold_source": "recomputed_on_fold_validation_with_bestval_checkpoint"
 }

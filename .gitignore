@@ -52,6 +52,7 @@ predictions/
 saved_segmentations/
 temp/
 tmp/
+Ancien/
 
 # Flask
 instance/

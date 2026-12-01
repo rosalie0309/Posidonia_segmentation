@@ -339,6 +339,28 @@
       <tbody id="metrics-body"></tbody>
     </table>
 
+    <div class="section-title">Estimation de la couverture de posidonie</div>
+    <p style="font-size:0.75rem; color:var(--text-dim); margin-bottom:0.6rem;">
+      Erreur = couverture prédite − couverture réelle (en points). Global : tous les pixels réunis.
+      Par image : moyenne sur les images (biais signé et erreur absolue).
+    </p>
+    <table class="metrics-table" id="coverage-table">
+      <thead>
+        <tr>
+          <th>Modèle</th>
+          <th>Couv. réelle globale</th>
+          <th>Couv. prédite globale</th>
+          <th>Biais global</th>
+          <th>Biais moyen / image</th>
+          <th>Erreur abs. moyenne / image</th>
+          <th>Erreur abs. max</th>
+          <th>Images sur- / sous-estimées</th>
+          <th>n images</th>
+        </tr>
+      </thead>
+      <tbody id="coverage-body"></tbody>
+    </table>
+
     <div id="kfold-summary-block" style="
       display:none;
       background: rgba(6,58,92,0.45);
@@ -606,6 +628,7 @@ document.getElementById('run-btn').addEventListener('click', async () => {
     // Affiche le tableau de métriques — priorise test si disponible, sinon val
     const tableResults = data.results_test || data.results_val;
     renderMetricsTable(tableResults);
+    renderCoverageTable(tableResults);
 
     // Affiche la synthèse k-fold si disponible
     const kfoldSummary = data.kfold_summary_test || data.kfold_summary_val;
@@ -740,6 +763,34 @@ function renderMetricsTable(results) {
       <td><span class="pill pill-auc">${dirichletUncertainPct}</span></td>
           `;
 
+    tbody.appendChild(tr);
+  });
+}
+
+function renderCoverageTable(results) {
+  const tbody = document.getElementById('coverage-body');
+  tbody.innerHTML = '';
+
+  const sign = v => (v > 0 ? '+' : '') + v.toFixed(2) + ' pt';
+
+  Object.keys(results).forEach(name => {
+    const c = results[name].coverage;
+    if (!c) return;
+
+    const tr = document.createElement('tr');
+    if (name.toLowerCase().includes('ensemble')) tr.className = 'ensemble-row';
+
+    tr.innerHTML = `
+      <td style="font-weight:600">${name}</td>
+      <td>${c.global_true_cov.toFixed(2)}%</td>
+      <td>${c.global_pred_cov.toFixed(2)}%</td>
+      <td><span class="pill pill-iou">${sign(c.global_bias)}</span></td>
+      <td><span class="pill pill-iou">${sign(c.mean_bias)}</span></td>
+      <td><span class="pill pill-f1">${c.mae.toFixed(2)} pt</span></td>
+      <td><span class="pill pill-fp">${c.max_abs_error.toFixed(2)} pt</span></td>
+      <td>${c.n_overestimated} / ${c.n_underestimated}</td>
+      <td>${c.n_images}</td>
+    `;
     tbody.appendChild(tr);
   });
 }

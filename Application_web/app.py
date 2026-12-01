@@ -732,6 +732,11 @@ def compute_metrics(pred, gt):
     # parmi les vrais pixels fond, proportion prédite à tort comme posidonie
     fallout = fp / (fp + tn + 1e-8)
 
+    # Couverture de posidonie : proportion de pixels classés posidonie
+    true_coverage = 100 * (tp + fn) / (total + 1e-8)   # vérité terrain
+    pred_coverage = 100 * (tp + fp) / (total + 1e-8)   # prédiction
+    coverage_error = pred_coverage - true_coverage      # > 0 : surestimation
+
     return {
         'f1': round(f1, 3),
         'iou': round(iou, 3),
@@ -739,6 +744,9 @@ def compute_metrics(pred, gt):
         'fallout_percent': f"{100 * fallout:.1f}%",
         'fp': f"{fp_percent:.1f}%",
         'fn': f"{fn_percent:.1f}%",
+        'true_coverage': f"{true_coverage:.2f}%",
+        'pred_coverage': f"{pred_coverage:.2f}%",
+        'coverage_error': f"{coverage_error:+.2f} pt",
     }
 
 def ensemble_predict(models_dict, tensor, gt_mask=None):
@@ -1202,7 +1210,7 @@ def short_label_for_plot(name, pipeline_info=None):
     # Cas ensemble
     if "ensemble" in name_str.lower():
         if "soft" in name_str.lower():
-            return "Soft-voting ensemble"
+            return "Combined model"  # terme utilisé dans l'article
         if "hard" in name_str.lower():
             return "Hard-voting ensemble"
         return "Ensemble"
@@ -1485,8 +1493,9 @@ def generate_eval_figures_single(results, split_label, method, threshold,
         figsize=(6.4 * n_cols, 6.0 * n_rows)
     )
 
+    # Pas de titre général : la légende LaTeX de l'article le remplace.
     fig2.suptitle(
-        f"Matrices de confusion - {split_label}",
+        "",
         fontsize=18,
         fontweight="bold",
         y=0.99
@@ -1532,22 +1541,22 @@ def generate_eval_figures_single(results, split_label, method, threshold,
             cbar=False,
             square=True,
             ax=ax,
-            xticklabels=["Fond", "Posidonie"],
-            yticklabels=["Fond", "Posidonie"],
+            xticklabels=["Background", "PO"],
+            yticklabels=["Background", "PO"],
             linewidths=1.5,
             linecolor="white"
         )
 
         # Axes beaucoup plus lisibles
         ax.set_xlabel(
-            "Classe prédite",
+            "Predicted class",
             fontsize=13,
             fontweight="bold",
             labelpad=10
         )
 
         ax.set_ylabel(
-            "Classe réelle",
+            "True class",
             fontsize=13,
             fontweight="bold",
             labelpad=10
@@ -1619,7 +1628,7 @@ def generate_eval_figures_single(results, split_label, method, threshold,
         # On garde seulement l'information indispensable
         # Les autres métriques sont déjà dans le tableau HTML
         ax.set_title(
-            f"{short_name}\nSeuil = {thr_display:.2f}",
+            f"{short_name}\nThreshold = {thr_display:.2f}",
             fontsize=13,
             fontweight="bold",
             pad=14
@@ -1645,6 +1654,18 @@ def generate_eval_figures_single(results, split_label, method, threshold,
     )
 
     plt.close(fig2)
+
+    # Copie haute résolution (300 dpi) pour l'article, sans capture d'écran
+    try:
+        figures_dir = BASE_DIR / "results" / "figures"
+        figures_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_split = str(split_label).split(":")[0].strip().lower().replace(" ", "_")
+        cm_path = figures_dir / f"confusion_matrices_{safe_split}_{stamp}.png"
+        cm_path.write_bytes(buf2.getvalue())
+        print(f"[EVAL] Matrices de confusion enregistrées : {cm_path}")
+    except Exception as exc:
+        print(f"[EVAL] Impossible d'enregistrer les matrices de confusion : {exc}")
 
     cm_b64 = base64.b64encode(
         buf2.getvalue()
@@ -1723,6 +1744,7 @@ def make_error_zones_overlay_without_uncertainty(pred, gt_mask):
     result[fn] = [0, 80, 220]
 
     return result
+
 
 def load_model_from_pipeline(pipeline):
     """
@@ -2020,6 +2042,11 @@ def compute_calibration_metrics(
         recall + specificity
     ) / 2.0
 
+    # Couverture de posidonie : proportion de pixels classés PO
+    true_coverage = (tp + fn) / (total + 1e-8)   # vérité terrain
+    pred_coverage = (tp + fp) / (total + 1e-8)   # prédiction
+    coverage_error = pred_coverage - true_coverage  # > 0 : surestimation
+
     return {
         "threshold": round(float(threshold), 4),
         "calibration_score": float(calibration_score),
@@ -2040,6 +2067,9 @@ def compute_calibration_metrics(
         "tn": tn,
         "fp": fp,
         "fn": fn,
+        "true_coverage": float(true_coverage),
+        "pred_coverage": float(pred_coverage),
+        "coverage_error": float(coverage_error),
     }
 
 
@@ -3303,7 +3333,8 @@ def predict():
 
     ensemble_dirichlet = (
         compute_uncertainty_by_mode(
-            proba_list,
+            # Carte de probabilité moyennée (cf. section IV de l'article)
+            [proba_final],
             uncertainty_mode=uncertainty_mode,
             threshold=
                 ensemble_uncertainty_threshold
@@ -3489,11 +3520,76 @@ def evaluate_page():
     pipelines = discover_pipelines(MODELS_DIR)
     return render_template('evaluate.html', pipelines=pipelines)
 
+# ------------------------------------------------------------------
+# Traçabilité : chaque évaluation est enregistrée dans results/
+# avec l'empreinte SHA-256 des checkpoints utilisés.
+# ------------------------------------------------------------------
+import hashlib
+from datetime import datetime
+
+EVAL_RECORDS_DIR = BASE_DIR / "results"
+
+
+def sha256_of_file(path, chunk_size=1 << 20):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def save_evaluation_record(payload):
+    """
+    Sauvegarde les résultats d'une évaluation (sans les images base64)
+    avec la date, les réglages et l'empreinte de chaque checkpoint.
+    """
+    EVAL_RECORDS_DIR.mkdir(parents=True, exist_ok=True)
+
+    record = {
+        k: v for k, v in payload.items()
+        if k not in ("roc_pr_image", "confusion_image")
+    }
+
+    record["timestamp"] = datetime.now().isoformat(timespec="seconds")
+
+    checkpoints = []
+    for p in payload.get("selected_pipelines", []) or []:
+        ckpt = Path(p["checkpoint_path"])
+        checkpoints.append({
+            "experiment_name": p["experiment_name"],
+            "checkpoint_file": ckpt.name,
+            "sha256": sha256_of_file(ckpt) if ckpt.exists() else None,
+            "last_modified": (
+                datetime.fromtimestamp(ckpt.stat().st_mtime).isoformat(timespec="seconds")
+                if ckpt.exists() else None
+            ),
+        })
+    record["checkpoints"] = checkpoints
+
+    out_path = EVAL_RECORDS_DIR / (
+        f"eval_{datetime.now().strftime('%Y%m%d_%H%M%S')}_"
+        f"{payload.get('threshold_mode')}_{payload.get('uncertainty_mode')}.json"
+    )
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=2, ensure_ascii=False)
+
+    print(f"[EVAL] Résultats enregistrés : {out_path}")
+    return out_path
+
+
 @app.route('/run_evaluate', methods=['POST'])
 def run_evaluate():
 
     try:
-        return _run_evaluate_impl()
+        response = _run_evaluate_impl()
+
+        # On n'enregistre que les évaluations réussies
+        if not isinstance(response, tuple):
+            payload = response.get_json(silent=True)
+            if payload and not payload.get("error"):
+                save_evaluation_record(payload)
+
+        return response
 
     except Exception as exc:
         import traceback
@@ -3693,6 +3789,37 @@ def _run_evaluate_impl():
             'fp': fp,
             'fn': fn,
             'tn': tn,
+        }
+
+    # ----------------------------------------------------------
+    # Couverture de posidonie : globale et image par image
+    # ----------------------------------------------------------
+    def compute_coverage_stats(preds_list, labels_list):
+        """
+        preds_list, labels_list : une entrée par image (tableaux aplatis 0/1).
+        Erreur = couverture prédite - couverture réelle, en points de %.
+        """
+        true_cov = np.array([100.0 * l.mean() for l in labels_list])
+        pred_cov = np.array([100.0 * p.mean() for p in preds_list])
+        err = pred_cov - true_cov
+
+        all_labels = np.concatenate(labels_list)
+        all_preds = np.concatenate(preds_list)
+
+        return {
+            'n_images': int(len(err)),
+            # Global : tous les pixels réunis (équivalent matrice de confusion)
+            'global_true_cov': round(float(100.0 * all_labels.mean()), 2),
+            'global_pred_cov': round(float(100.0 * all_preds.mean()), 2),
+            'global_bias': round(float(100.0 * (all_preds.mean() - all_labels.mean())), 2),
+            # Image par image
+            'mean_bias': round(float(err.mean()), 2),
+            'mae': round(float(np.abs(err).mean()), 2),
+            'max_abs_error': round(float(np.abs(err).max()), 2),
+            'n_overestimated': int((err > 0).sum()),
+            'n_underestimated': int((err < 0).sum()),
+            'true_cov_per_image': [round(float(v), 2) for v in true_cov],
+            'pred_cov_per_image': [round(float(v), 2) for v in pred_cov],
         }
 
     def get_threshold_for_active_model(model_name):
@@ -4084,8 +4211,11 @@ def _run_evaluate_impl():
                     disagreement_pixels.astype(np.uint8).flatten()
                 )
 
+                # Incertitude calculée sur la carte de probabilité moyennée
+                # (même procédure qu'un modèle unique, seuil de l'ensemble),
+                # conformément à la section IV de l'article.
                 ensemble_dirichlet = compute_uncertainty_by_mode(
-                    proba_list,
+                    [proba_ens],
                     uncertainty_mode=uncertainty_mode,
                     threshold=ensemble_threshold
                 )
@@ -4183,6 +4313,10 @@ def _run_evaluate_impl():
                 )
 
                 results[label]['uncertainty'] = summarize_ensemble_uncertainty()
+                results[label]['coverage'] = compute_coverage_stats(
+                    all_preds[name],
+                    all_labels_ensemble
+                )
                 results[label]['threshold_used'] = (
                     ensemble_threshold
                     if method == 'soft'
@@ -4211,6 +4345,10 @@ def _run_evaluate_impl():
                 )
 
                 results[label]['uncertainty'] = summarize_single_uncertainty(name)
+                results[label]['coverage'] = compute_coverage_stats(
+                    all_preds[name],
+                    all_labels_by_model[name]
+                )
                 results[label]['threshold_used'] = model_threshold
                 times = np.array(all_inference_times[name], dtype=float)
 

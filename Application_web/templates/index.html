@@ -249,7 +249,7 @@
   .metric-iou { background: rgba(14,158,142,0.18); color: var(--teal-bright); }
   .metric-fp  { background: rgba(224,82,82,0.18);  color: var(--fp-red); }
   .metric-fn  { background: rgba(74,143,212,0.18); color: var(--fn-blue); }
-
+  .metric-cov { background: rgba(232,223,200,0.15); color: var(--sand); }
   .no-gt-note {
     font-size: 0.72rem; color: var(--text-dim);
     font-style: italic; margin-top: 0.4rem;
@@ -1036,6 +1036,11 @@ fd.append(
             <span class="metric-pill metric-fp">Fall-out ${p.metrics.fallout_percent}</span>
             <span class="metric-pill metric-fp">FP ${p.metrics.fp}</span>
             <span class="metric-pill metric-fn">FN ${p.metrics.fn}</span>
+          </div>
+          <div class="metrics" style="margin-top:0.4rem;">
+            <span class="metric-pill metric-cov">Couv. réelle ${p.metrics.true_coverage}</span>
+            <span class="metric-pill metric-cov">Couv. prédite ${p.metrics.pred_coverage}</span>
+            <span class="metric-pill metric-cov">Écart ${p.metrics.coverage_error}</span>
           </div>
         `;
       } else if (p.class_overlay) {
